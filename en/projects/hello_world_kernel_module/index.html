@@ -1,0 +1,69 @@
+<!doctype html><html lang=en><head><meta charset=UTF-8><meta content="IE=edge" http-equiv=X-UA-Compatible><meta content="width=device-width,initial-scale=1.0" name=viewport><meta name=description><meta content=https://ccarral.github.io/projects/hello_world_kernel_module/dmesg_cap.png name=image><meta content="Writing a simple linux kernel module with rust from the ground up" name=twitter:title><meta name=twitter:description><meta content=summary_large_image name=twitter:card><meta content=https://ccarral.github.io/projects/hello_world_kernel_module/dmesg_cap.png name=twitter:image><meta content=https://ccarral.github.io name=twitter:url><meta content=article property=og:type><meta content="Writing a simple linux kernel module with rust from the ground up" property=og:title><meta property=og:description><meta content=https://ccarral.github.io/projects/hello_world_kernel_module/dmesg_cap.png property=og:image><meta content=https://ccarral.github.io property=og:url><meta content="Writing a simple linux kernel module with rust from the ground up" property=og:site_name><meta itemprop=name><meta itemprop=description><meta content=https://ccarral.github.io/projects/hello_world_kernel_module/dmesg_cap.png itemprop=image><title>Writing a simple linux kernel module with rust from the ground up</title><link href=https://ccarral.github.io/favicon.ico rel=icon><link href=https://ccarral.github.io/main.css media=screen rel=stylesheet><script src=https://code.jquery.com/jquery-3.5.0.js></script><script async data-goatcounter=https://cosmiccube.goatcounter.com/count src=//gc.zgo.at/count.js></script><body class=background><div class=content><div class=center-column style=text-align:center><div class=center-column id=nav-container><a class=nav-element href=https://ccarral.github.io/en/>home</a> | <a class=nav-element href=https://ccarral.github.io/en/projects/>projects</a> | <a class=nav-accent href=https://ccarral.github.io/>es</a></div></div><article class="center-column content" id=post><h1 class=main-title>Writing a simple linux kernel module with rust from the ground up</h1><p id=date>2021-04-27<div class=post-body><p>Historically, if we wanted to write a kernel module, our only choice was to deal with the C libraries the kernel provides for such things. However, a recent <a href=https://lkml.org/lkml/2021/4/14/1023 rel=external>RFC</a> adds limited support for rust as an alternative.<h2 id=setting-up-the-toolchain>Setting up the toolchain</h2><p>If you have a rust toolchain installed on your machine, then you probably also have the <a href=https://llvm.org/ rel=external>llvm toolchain</a> and <a href=https://rustup.rs/ rel=external>rustup</a> installed, so I won't get into that.<p>Then, we need the actual <a href=https://github.com/Rust-for-Linux/linux rel=external>rust-for-linux</a> kernel tree. It is a lengthy download over ssh so I recommend downloading as a zip. We will unzip it in our directory of choice. The next step is configuring our build for rust support. The process is documented throughly in <code>Documentation/rust/quick-start.rst</code> The next step is to build the kernel.<pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=shellscript><span class=giallo-l><span style=color:#b392f0>$</span><span style=color:#9ecbff> make LLVM=</span><span style=color:#79b8ff>1 -j</span><span> $(</span><span style=color:#b392f0>nproc</span><span>)</span></span></code></pre><p>As of the day this post was written, nightly rust is needed for building. We also need the standard library for compiling <code>core</code> and <code>alloc</code>.<pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=shellscript><span class=giallo-l><span style=color:#b392f0>$</span><span style=color:#9ecbff> rustup default nightly-2021-02-20</span></span>
+<span class=giallo-l><span style=color:#b392f0>$</span><span style=color:#9ecbff> rustup component add rust-src</span></span></code></pre><h2 id=writing-the-code>Writing the code</h2><p>The rust-for-linux project provides a standard toolset for writing a kernel module. If you are familiar with the <code>hello world</code> module described in the book <em>Linux Device Drivers</em> (which if you haven't read, you should probably check out before proceeding) then this will look familiar.<p>First, for the <code>hello_world.rs</code> file:<pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=rust><span class=giallo-l><span style=color:#6a737d>//! Hello world kernel module.</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span>#![no_std]</span></span>
+<span class=giallo-l><span>#![feature(allocator_api, global_asm)]</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>use</span><span style=color:#b392f0> kernel</span><span style=color:#f97583>::</span><span style=color:#b392f0>prelude</span><span style=color:#f97583>::*</span><span>;</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#b392f0>module!</span><span> {</span></span>
+<span class=giallo-l><span style=color:#f97583>    type:</span><span style=color:#b392f0> HelloWorld</span><span>,</span></span>
+<span class=giallo-l><span>    name</span><span style=color:#f97583>:</span><span style=color:#9ecbff> b"hello_world"</span><span>,</span></span>
+<span class=giallo-l><span>    author</span><span style=color:#f97583>:</span><span style=color:#9ecbff> b"Carlos Carral"</span><span>,</span></span>
+<span class=giallo-l><span>    description</span><span style=color:#f97583>:</span><span style=color:#9ecbff> b"Hello world kernel module"</span><span>,</span></span>
+<span class=giallo-l><span>    license</span><span style=color:#f97583>:</span><span style=color:#9ecbff> b"GPL v2"</span><span>,</span></span>
+<span class=giallo-l><span>    params</span><span style=color:#f97583>:</span><span> {</span></span>
+<span class=giallo-l><span>    },</span></span>
+<span class=giallo-l><span>}</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>struct</span><span style=color:#b392f0> HelloWorld</span><span>;</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>impl</span><span style=color:#b392f0> KernelModule</span><span style=color:#f97583> for</span><span style=color:#b392f0> HelloWorld</span><span> {</span></span>
+<span class=giallo-l><span style=color:#f97583>    fn</span><span style=color:#b392f0> init</span><span>()</span><span style=color:#f97583> -></span><span style=color:#b392f0> KernelResult</span><span>&lt;</span><span style=color:#79b8ff>Self</span><span>> {</span></span>
+<span class=giallo-l><span style=color:#b392f0>        pr_info!</span><span>(</span><span style=color:#9ecbff>"Hello world, from the kernel!</span><span style=color:#79b8ff>\n</span><span style=color:#9ecbff>"</span><span>);</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#b392f0>        Ok</span><span>(</span><span style=color:#b392f0>HelloWorld</span><span> {})</span></span>
+<span class=giallo-l><span>    }</span></span>
+<span class=giallo-l><span>}</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>impl</span><span style=color:#b392f0> Drop</span><span style=color:#f97583> for</span><span style=color:#b392f0> HelloWorld</span><span> {</span></span>
+<span class=giallo-l><span style=color:#f97583>    fn</span><span style=color:#b392f0> drop</span><span>(</span><span style=color:#f97583>&mut</span><span style=color:#79b8ff> self</span><span>) {</span></span>
+<span class=giallo-l><span style=color:#b392f0>        pr_info!</span><span>(</span><span style=color:#9ecbff>"Goodbye!</span><span style=color:#79b8ff>\n</span><span style=color:#9ecbff>"</span><span>);</span></span>
+<span class=giallo-l><span>    }</span></span>
+<span class=giallo-l><span>}</span></span></code></pre><p>So far so good. This is almost the exact same source code as the one in <code>samples/rust/rust_minimal.rs</code>.<p>Next comes the makefile.<pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=make><span class=giallo-l><span>obj-m += hello_world.o</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#6a737d># Simply expanded variable ":="</span></span>
+<span class=giallo-l><span>KERNELDIR :=/path/to/rust-for-linux/linux</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#6a737d># Shell command expands to current working directory</span></span>
+<span class=giallo-l><span>PWD :=</span><span style=color:#9ecbff> $(</span><span style=color:#79b8ff>shell</span><span style=color:#9ecbff> pwd)</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#b392f0>all</span><span>: </span></span>
+<span class=giallo-l><span style=color:#9ecbff>	$(</span><span style=color:#79b8ff>MAKE</span><span style=color:#9ecbff>)</span><span> -C </span><span style=color:#9ecbff>$(</span><span>KERNELDIR</span><span style=color:#9ecbff>)</span><span> M=</span><span style=color:#9ecbff>$(</span><span>PWD</span><span style=color:#9ecbff>)</span><span> modules</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#b392f0>clean</span><span>:  </span></span>
+<span class=giallo-l><span>	rm -rf *.o *~ core .depend *.mod.o .*.cmd *.ko *.mod.c *.mod</span></span>
+<span class=giallo-l><span>	rm -rf *.tmp_versions *.markers .*.symvers modules.order</span></span>
+<span class=giallo-l><span>	rm -rf Module.symvers</span></span>
+<span class=giallo-l><span>	rm -rf *.rmeta </span></span>
+<span class=giallo-l></span></code></pre><p>We run <code>make</code> on our current working directory and if all went well, then the output of <code>ls</code> should look something like this.<pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=shellscript><span class=giallo-l><span style=color:#b392f0>$</span><span style=color:#9ecbff> make LLVM=</span><span style=color:#79b8ff>1</span></span>
+<span class=giallo-l><span style=color:#b392f0>$</span><span style=color:#9ecbff> ls</span><span style=color:#79b8ff> -1</span></span>
+<span class=giallo-l><span style=color:#b392f0>hello_world.ko</span></span>
+<span class=giallo-l><span style=color:#b392f0>hello_world.mod</span></span>
+<span class=giallo-l><span style=color:#b392f0>hello_world.mod.c</span></span>
+<span class=giallo-l><span style=color:#b392f0>hello_world.mod.o</span></span>
+<span class=giallo-l><span style=color:#b392f0>hello_world.o</span></span>
+<span class=giallo-l><span style=color:#b392f0>hello_world.rs</span></span>
+<span class=giallo-l><span style=color:#b392f0>libhello_world.rmeta</span></span>
+<span class=giallo-l><span style=color:#b392f0>Makefile</span></span>
+<span class=giallo-l><span style=color:#b392f0>modules.order</span></span>
+<span class=giallo-l><span style=color:#b392f0>Module.symvers</span></span></code></pre><p>Great! Now what?<p>Lets see what information we can get out of <code>hello_world.ko</code><pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=shellscript><span class=giallo-l><span style=color:#b392f0>$</span><span style=color:#9ecbff> modinfo hello_world.ko</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#b392f0>filename:</span><span style=color:#9ecbff>       /home/carlos-II/Proyectos/rust/hello-world-kmod/hello_world.ko</span></span>
+<span class=giallo-l><span style=color:#b392f0>author:</span><span style=color:#9ecbff>         Carlos Carral</span></span>
+<span class=giallo-l><span style=color:#b392f0>description:</span><span style=color:#9ecbff>    Hello world kernel module</span></span>
+<span class=giallo-l><span style=color:#b392f0>license:</span><span style=color:#9ecbff>        GPL v2</span></span>
+<span class=giallo-l><span style=color:#b392f0>depends:</span><span>        </span></span>
+<span class=giallo-l><span style=color:#b392f0>retpoline:</span><span style=color:#9ecbff>      Y</span></span>
+<span class=giallo-l><span style=color:#b392f0>name:</span><span style=color:#9ecbff>           hello_world</span></span>
+<span class=giallo-l><span style=color:#b392f0>vermagic:</span><span style=color:#9ecbff>       5.12.0-rc4rust1 SMP mod_unload</span><span> </span></span></code></pre><p>All seems well. Now let's try to actually load it. You can install the kernel image into your system with <code>make install</code> or you can use some sort of virtual machine to load it. For this tutorial I used <a href=https://github.com/vincentbernat/eudyptula-boot rel=external>eudyptula-boot</a>.<h2 id=loading-our-module>Loading our module</h2><pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=shellscript><span class=giallo-l><span style=color:#b392f0>$</span><span style=color:#9ecbff> insmod hello_world.ko</span><span> </span></span></code></pre><p>An we unload it with <code>rmmod</code><pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=shellscript><span class=giallo-l><span style=color:#b392f0>$</span><span style=color:#9ecbff> rmmod hello_world</span></span></code></pre><p>Now, when we run <code>dmesg</code>, we can actually see how our module was loaded into the kernel and then unloaded.<p><img alt=dmesg src=https://ccarral.github.io/en/projects/hello_world_kernel_module/dmesg_cap.png><p>An this is how we compile and load a rust kernel module.</div><div class=center-column style=text-align:center><a class=center-column href=https://ccarral.github.io/en/projects/>[back]</a></div></article><script>$( "img" ).wrap( "<div id='post-img-container'></div>" );</script></div>

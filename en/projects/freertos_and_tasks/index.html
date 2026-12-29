@@ -1,0 +1,165 @@
+<!doctype html><html lang=en><head><meta charset=UTF-8><meta content="IE=edge" http-equiv=X-UA-Compatible><meta content="width=device-width,initial-scale=1.0" name=viewport><meta name=description><meta content=https://ccarral.github.io/images/tintan_y_yo.jpg name=image><meta content="Fun with FreeRTOS and sync primitives" name=twitter:title><meta name=twitter:description><meta content=summary_large_image name=twitter:card><meta content=https://ccarral.github.io/images/tintan_y_yo.jpg name=twitter:image><meta content=https://ccarral.github.io name=twitter:url><meta content=article property=og:type><meta content="Fun with FreeRTOS and sync primitives" property=og:title><meta property=og:description><meta content=https://ccarral.github.io/images/tintan_y_yo.jpg property=og:image><meta content=https://ccarral.github.io property=og:url><meta content="Fun with FreeRTOS and sync primitives" property=og:site_name><meta itemprop=name><meta itemprop=description><meta content=https://ccarral.github.io/images/tintan_y_yo.jpg itemprop=image><title>Fun with FreeRTOS and sync primitives</title><link href=https://ccarral.github.io/favicon.ico rel=icon><link href=https://ccarral.github.io/main.css media=screen rel=stylesheet><script src=https://code.jquery.com/jquery-3.5.0.js></script><script async data-goatcounter=https://cosmiccube.goatcounter.com/count src=//gc.zgo.at/count.js></script><body class=background><div class=content><div class=center-column style=text-align:center><div class=center-column id=nav-container><a class=nav-element href=https://ccarral.github.io/en/>home</a> | <a class=nav-element href=https://ccarral.github.io/en/projects/>projects</a> | <a class=nav-accent href=https://ccarral.github.io/>es</a></div></div><article class="center-column content" id=post><h1 class=main-title>Fun with FreeRTOS and sync primitives</h1><p id=date>2024-04-04<div class=post-body><p>So, I'm currently building a tiny little thing called minuteman. It's an esp-idf based alarm clock, complete with a 7 segment display. It's in its early stages. I want to use a rotary encoder as input, so I can modify the alarm time, but lets go one step at a time.<p>The basic test code for the rotary encoder looks like this:<pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=c><span class=giallo-l><span style=color:#6a737d>// headers and defines</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>typedef struct</span><span> {</span></span>
+<span class=giallo-l><span style=color:#f97583>    char</span><span style=color:#ffab70> digits</span><span>[</span><span style=color:#79b8ff>9</span><span>];</span></span>
+<span class=giallo-l><span style=color:#79b8ff>    max7219_t</span><span style=color:#f97583>*</span><span> display;</span></span>
+<span class=giallo-l><span>}</span><span style=color:#79b8ff> minuteman_t</span><span>;</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>static</span><span style=color:#79b8ff> max7219_t</span><span> display;</span></span>
+<span class=giallo-l><span style=color:#f97583>static</span><span style=color:#79b8ff> minuteman_t</span><span> device;</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>void</span><span style=color:#b392f0> render_display</span><span>(</span><span style=color:#79b8ff>minuteman_t</span><span style=color:#f97583>*</span><span style=color:#ffab70> dev</span><span>){</span></span>
+<span class=giallo-l><span style=color:#b392f0>    max7219_clear</span><span>(dev->display);</span></span>
+<span class=giallo-l><span style=color:#b392f0>    max7219_draw_text_7seg</span><span>(dev->display,</span><span style=color:#79b8ff> 0</span><span>, dev->digits);</span></span>
+<span class=giallo-l><span>}</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>void</span><span style=color:#b392f0> minuteman_init</span><span>(</span><span style=color:#79b8ff>minuteman_t</span><span style=color:#f97583>*</span><span style=color:#ffab70> dev</span><span>,</span><span style=color:#79b8ff> max7219_t</span><span style=color:#f97583>*</span><span style=color:#ffab70> display</span><span>){</span></span>
+<span class=giallo-l><span>    dev->display</span><span style=color:#f97583> =</span><span> display;</span></span>
+<span class=giallo-l><span style=color:#b392f0>    sprintf</span><span>(dev->digits,</span><span style=color:#9ecbff> "00000000"</span><span>);</span></span>
+<span class=giallo-l><span>}</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>void</span><span style=color:#b392f0> encoder_test</span><span>(</span><span style=color:#f97583>void *</span><span style=color:#ffab70>arg</span><span>)</span></span>
+<span class=giallo-l><span>{</span></span>
+<span class=giallo-l><span style=color:#79b8ff>    rotary_encoder_event_t</span><span> e;</span></span>
+<span class=giallo-l><span style=color:#f97583>    int32_t</span><span> val </span><span style=color:#f97583>=</span><span style=color:#79b8ff> 0</span><span>;</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#b392f0>    ESP_LOGI</span><span>(TAG,</span><span style=color:#9ecbff> "Initial value: %"</span><span> PRIi32, val);</span></span>
+<span class=giallo-l><span style=color:#f97583>    while</span><span> (</span><span style=color:#79b8ff>1</span><span>)</span></span>
+<span class=giallo-l><span>    {</span></span>
+<span class=giallo-l><span style=color:#b392f0>        xQueueReceive</span><span>(event_queue,</span><span style=color:#f97583> &</span><span>e, portMAX_DELAY);</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>        switch</span><span> (e.type)</span></span>
+<span class=giallo-l><span>        {</span></span>
+<span class=giallo-l><span style=color:#f97583>            case</span><span> RE_ET_BTN_PRESSED:</span></span>
+<span class=giallo-l><span style=color:#b392f0>                ESP_LOGI</span><span>(TAG,</span><span style=color:#9ecbff> "Button pressed"</span><span>);</span></span>
+<span class=giallo-l><span style=color:#f97583>                break</span><span>;</span></span>
+<span class=giallo-l><span style=color:#f97583>            case</span><span> RE_ET_BTN_RELEASED:</span></span>
+<span class=giallo-l><span style=color:#b392f0>                ESP_LOGI</span><span>(TAG,</span><span style=color:#9ecbff> "Button released"</span><span>);</span></span>
+<span class=giallo-l><span style=color:#f97583>                break</span><span>;</span></span>
+<span class=giallo-l><span style=color:#f97583>            case</span><span> RE_ET_BTN_CLICKED:</span></span>
+<span class=giallo-l><span style=color:#b392f0>                ESP_LOGI</span><span>(TAG,</span><span style=color:#9ecbff> "Button clicked"</span><span>);</span></span>
+<span class=giallo-l><span style=color:#f97583>                break</span><span>;</span></span>
+<span class=giallo-l><span style=color:#f97583>            case</span><span> RE_ET_BTN_LONG_PRESSED:</span></span>
+<span class=giallo-l><span style=color:#b392f0>                ESP_LOGI</span><span>(TAG,</span><span style=color:#9ecbff> "Looooong pressed button"</span><span>);</span></span>
+<span class=giallo-l><span style=color:#f97583>                break</span><span>;</span></span>
+<span class=giallo-l><span style=color:#f97583>            case</span><span> RE_ET_CHANGED:</span></span>
+<span class=giallo-l><span>                val </span><span style=color:#f97583>+=</span><span> e.diff;</span></span>
+<span class=giallo-l><span style=color:#b392f0>                sprintf</span><span>(device.digits,</span><span style=color:#9ecbff> "</span><span style=color:#79b8ff>%08d</span><span style=color:#9ecbff>"</span><span>, val);</span></span>
+<span class=giallo-l><span style=color:#b392f0>                render_display</span><span>(</span><span style=color:#f97583>&</span><span style=color:#ffab70>device</span><span>);</span></span>
+<span class=giallo-l><span style=color:#f97583>                break</span><span>;</span></span>
+<span class=giallo-l><span style=color:#f97583>            default</span><span>:</span></span>
+<span class=giallo-l><span style=color:#f97583>                break</span><span>;</span></span>
+<span class=giallo-l><span>        }</span></span>
+<span class=giallo-l><span>    }</span></span>
+<span class=giallo-l><span>}</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>void</span><span style=color:#b392f0> app_main</span><span>(</span><span style=color:#f97583>void</span><span>)</span></span>
+<span class=giallo-l><span>{</span></span>
+<span class=giallo-l><span style=color:#b392f0>    ESP_ERROR_CHECK</span><span>(</span><span style=color:#b392f0>nvs_flash_init</span><span>()); </span></span>
+<span class=giallo-l><span style=color:#b392f0>    display_init</span><span>(</span><span style=color:#f97583>&</span><span>display);</span></span>
+<span class=giallo-l><span style=color:#b392f0>    encoder_init</span><span>(</span><span style=color:#f97583>&</span><span>encoder);</span></span>
+<span class=giallo-l><span style=color:#b392f0>    minuteman_init</span><span>(</span><span style=color:#f97583>&</span><span>device,</span><span style=color:#f97583> &</span><span>display);</span></span>
+<span class=giallo-l><span style=color:#b392f0>    xTaskCreate</span><span>(encoder_test, TAG, configMINIMAL_STACK_SIZE </span><span style=color:#f97583>*</span><span style=color:#79b8ff> 8</span><span>,</span><span style=color:#79b8ff> NULL</span><span>,</span><span style=color:#79b8ff> 5</span><span>,</span><span style=color:#79b8ff> NULL</span><span>);</span></span>
+<span class=giallo-l><span style=color:#b392f0>    vTaskDelay</span><span>(</span><span style=color:#b392f0>pdMS_TO_TICKS</span><span>(</span><span style=color:#79b8ff>30000</span><span>));</span></span>
+<span class=giallo-l><span style=color:#f97583>    for</span><span>(;;);</span></span>
+<span class=giallo-l><span>}</span></span>
+<span class=giallo-l></span></code></pre><p>So far so good. It works. But I want to also add a timer ticker task and several other goodies that might want to make use of the <code>&device</code>, so I need a mutex for my structure and a render task that gets woken up via an event queue of some sort. I want some minimal task sync manipulation code to make sure everything works as I expect it to work.<h2 id=the-same-but-async-ed>The same, but async'ed</h2><pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=c><span class=giallo-l><span style=color:#6a737d>// headers and defines</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>typedef struct</span><span> {</span></span>
+<span class=giallo-l><span style=color:#f97583>    char</span><span style=color:#ffab70> digits</span><span>[</span><span style=color:#79b8ff>9</span><span>];</span></span>
+<span class=giallo-l><span style=color:#79b8ff>    max7219_t</span><span style=color:#f97583>*</span><span> display;</span></span>
+<span class=giallo-l><span style=color:#79b8ff>    SemaphoreHandle_t</span><span> mutex;</span></span>
+<span class=giallo-l><span>}</span><span style=color:#79b8ff> minuteman_t</span><span>;</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>static</span><span style=color:#79b8ff> minuteman_t</span><span> device;</span></span>
+<span class=giallo-l><span style=color:#f97583>static</span><span style=color:#79b8ff> TaskHandle_t</span><span> render_task </span><span style=color:#f97583>=</span><span style=color:#79b8ff> NULL</span><span>;</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#79b8ff>esp_err_t</span><span style=color:#b392f0> render_display</span><span>(</span><span style=color:#79b8ff>minuteman_t</span><span style=color:#f97583>*</span><span style=color:#ffab70> dev</span><span>){</span></span>
+<span class=giallo-l><span style=color:#f97583>    if</span><span> (</span><span style=color:#b392f0>xSemaphoreTake</span><span>(dev->mutex,</span><span style=color:#79b8ff> 0</span><span>)</span><span style=color:#f97583> !=</span><span> pdTRUE){</span></span>
+<span class=giallo-l><span style=color:#f97583>        return</span><span> ESP_ERR_INVALID_STATE;</span></span>
+<span class=giallo-l><span>    }</span></span>
+<span class=giallo-l><span style=color:#b392f0>    ESP_ERROR_CHECK</span><span>(</span><span style=color:#b392f0>max7219_clear</span><span>(dev->display));</span></span>
+<span class=giallo-l><span style=color:#b392f0>    ESP_ERROR_CHECK</span><span>(</span><span style=color:#b392f0>max7219_draw_text_7seg</span><span>(dev->display,</span><span style=color:#79b8ff> 0</span><span>, dev->digits));</span></span>
+<span class=giallo-l><span style=color:#b392f0>    ESP_LOGI</span><span>(</span><span style=color:#b392f0>__FUNCTION__</span><span>,</span><span style=color:#9ecbff> "Display updated"</span><span>);</span></span>
+<span class=giallo-l><span style=color:#b392f0>    xSemaphoreGive</span><span>(dev->mutex);</span></span>
+<span class=giallo-l><span style=color:#f97583>    return</span><span> ESP_OK;</span></span>
+<span class=giallo-l><span>}</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>void</span><span style=color:#b392f0> minuteman_init</span><span>(</span><span style=color:#79b8ff>minuteman_t</span><span style=color:#f97583>*</span><span style=color:#ffab70> dev</span><span>,</span><span style=color:#79b8ff> max7219_t</span><span style=color:#f97583>*</span><span style=color:#ffab70> display</span><span>){</span></span>
+<span class=giallo-l><span>    dev->display</span><span style=color:#f97583> =</span><span> display;</span></span>
+<span class=giallo-l><span style=color:#b392f0>    sprintf</span><span>(dev->digits,</span><span style=color:#9ecbff> "00000000"</span><span>);</span></span>
+<span class=giallo-l><span>    dev->mutex</span><span style=color:#f97583> =</span><span style=color:#b392f0> xSemaphoreCreateMutex</span><span>();</span></span>
+<span class=giallo-l><span>}</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>static void</span><span style=color:#b392f0> render_handler</span><span>(</span><span style=color:#f97583>void*</span><span style=color:#ffab70> arg</span><span>){</span></span>
+<span class=giallo-l><span style=color:#b392f0>    ESP_LOGI</span><span>(</span><span style=color:#b392f0>__FUNCTION__</span><span>,</span><span style=color:#9ecbff> "Render task started"</span><span>);</span></span>
+<span class=giallo-l><span style=color:#f97583>    while</span><span>(</span><span style=color:#79b8ff>1</span><span>){</span></span>
+<span class=giallo-l><span style=color:#b392f0>        ulTaskNotifyTake</span><span>(pdTRUE, portMAX_DELAY);</span></span>
+<span class=giallo-l><span style=color:#b392f0>        ESP_LOGI</span><span>(</span><span style=color:#b392f0>__FUNCTION__</span><span>,</span><span style=color:#9ecbff> "Render task awoken"</span><span>);</span></span>
+<span class=giallo-l><span style=color:#b392f0>        ESP_ERROR_CHECK</span><span>(</span><span style=color:#b392f0>render_display</span><span>(</span><span style=color:#f97583>&</span><span>device));</span></span>
+<span class=giallo-l><span>    }</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span>}</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>void</span><span style=color:#b392f0> encoder_handler</span><span>(</span><span style=color:#f97583>void *</span><span style=color:#ffab70>arg</span><span>)</span></span>
+<span class=giallo-l><span>{</span></span>
+<span class=giallo-l><span style=color:#79b8ff>    rotary_encoder_event_t</span><span> e;</span></span>
+<span class=giallo-l><span style=color:#f97583>    int32_t</span><span> val </span><span style=color:#f97583>=</span><span style=color:#79b8ff> 0</span><span>;</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>    while</span><span> (</span><span style=color:#79b8ff>1</span><span>)</span></span>
+<span class=giallo-l><span>    {</span></span>
+<span class=giallo-l><span style=color:#b392f0>        xQueueReceive</span><span>(event_queue,</span><span style=color:#f97583> &</span><span>e, portMAX_DELAY);</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>        switch</span><span> (e.type)</span></span>
+<span class=giallo-l><span>        {</span></span>
+<span class=giallo-l><span style=color:#f97583>            case</span><span> RE_ET_BTN_PRESSED:</span></span>
+<span class=giallo-l><span style=color:#f97583>                break</span><span>;</span></span>
+<span class=giallo-l><span style=color:#f97583>            case</span><span> RE_ET_BTN_RELEASED:</span></span>
+<span class=giallo-l><span style=color:#f97583>                break</span><span>;</span></span>
+<span class=giallo-l><span style=color:#f97583>            case</span><span> RE_ET_BTN_CLICKED:</span></span>
+<span class=giallo-l><span style=color:#f97583>                break</span><span>;</span></span>
+<span class=giallo-l><span style=color:#f97583>            case</span><span> RE_ET_BTN_LONG_PRESSED:</span></span>
+<span class=giallo-l><span style=color:#f97583>                break</span><span>;</span></span>
+<span class=giallo-l><span style=color:#f97583>            case</span><span> RE_ET_CHANGED:</span></span>
+<span class=giallo-l><span>                val </span><span style=color:#f97583>+=</span><span> e.diff;</span></span>
+<span class=giallo-l><span style=color:#f97583>                if</span><span>(</span><span style=color:#b392f0>xSemaphoreTake</span><span>(device.mutex,</span><span style=color:#79b8ff> 0</span><span>)</span><span style=color:#f97583> ==</span><span> pdTRUE){</span></span>
+<span class=giallo-l><span style=color:#b392f0>                    ESP_LOGI</span><span>(</span><span style=color:#b392f0>__FUNCTION__</span><span>,</span><span style=color:#9ecbff> "Mutex aquired"</span><span>);</span></span>
+<span class=giallo-l><span style=color:#b392f0>                    sprintf</span><span>(device.digits,</span><span style=color:#9ecbff> "</span><span style=color:#79b8ff>%08d</span><span style=color:#9ecbff>"</span><span>, val);</span></span>
+<span class=giallo-l><span style=color:#b392f0>                    xSemaphoreGive</span><span>(device.mutex);</span></span>
+<span class=giallo-l><span>                }</span></span>
+<span class=giallo-l><span style=color:#b392f0>                render_display</span><span>(</span><span style=color:#f97583>&</span><span style=color:#ffab70>device</span><span>);</span></span>
+<span class=giallo-l><span style=color:#b392f0>                xTaskNotifyGive</span><span>(</span><span style=color:#f97583>&</span><span style=color:#ffab70>render_task</span><span>);</span></span>
+<span class=giallo-l><span style=color:#f97583>                break</span><span>;</span></span>
+<span class=giallo-l><span style=color:#f97583>            default</span><span>:</span></span>
+<span class=giallo-l><span style=color:#f97583>                break</span><span>;</span></span>
+<span class=giallo-l><span>        }</span></span>
+<span class=giallo-l><span>    }</span></span>
+<span class=giallo-l><span>}</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#f97583>void</span><span style=color:#b392f0> app_main</span><span>(</span><span style=color:#f97583>void</span><span>)</span></span>
+<span class=giallo-l><span>{</span></span>
+<span class=giallo-l><span style=color:#b392f0>    ESP_ERROR_CHECK</span><span>(</span><span style=color:#b392f0>nvs_flash_init</span><span>()); </span></span>
+<span class=giallo-l><span style=color:#b392f0>    display_init</span><span>(</span><span style=color:#f97583>&</span><span>display);</span></span>
+<span class=giallo-l><span style=color:#b392f0>    encoder_init</span><span>(</span><span style=color:#f97583>&</span><span>encoder);</span></span>
+<span class=giallo-l><span style=color:#b392f0>    minuteman_init</span><span>(</span><span style=color:#f97583>&</span><span>device,</span><span style=color:#f97583> &</span><span>display);</span></span>
+<span class=giallo-l><span style=color:#b392f0>    xTaskCreate</span><span>(</span><span style=color:#f97583>&</span><span>render_handler,</span><span style=color:#9ecbff> "render task"</span><span>, configMINIMAL_STACK_SIZE </span><span style=color:#f97583>*</span><span style=color:#79b8ff> 8</span><span>,</span><span style=color:#79b8ff> NULL</span><span>,</span><span style=color:#79b8ff> 5</span><span>,</span><span style=color:#f97583> &</span><span>render_task);</span></span>
+<span class=giallo-l><span style=color:#b392f0>    xTaskCreate</span><span>(</span><span style=color:#f97583>&</span><span>encoder_handler,</span><span style=color:#9ecbff> "encoder task"</span><span>, configMINIMAL_STACK_SIZE </span><span style=color:#f97583>*</span><span style=color:#79b8ff> 8</span><span>,</span><span style=color:#79b8ff> NULL</span><span>,</span><span style=color:#79b8ff> 5</span><span>,</span><span style=color:#79b8ff> NULL</span><span>);</span></span>
+<span class=giallo-l><span style=color:#b392f0>    vTaskDelay</span><span>(</span><span style=color:#b392f0>pdMS_TO_TICKS</span><span>(</span><span style=color:#79b8ff>30000</span><span>));</span></span>
+<span class=giallo-l><span style=color:#f97583>    for</span><span>(;;);</span></span>
+<span class=giallo-l><span>}</span></span></code></pre><p>So, nothing coredumped, no stack corruption errors. We get the following logs:<pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=plain><span class=giallo-l><span>I (3791) encoder: Added rotary encoder 0, A: 34, B: 35, BTN: 32</span></span>
+<span class=giallo-l><span>I (3801) render_handler: Render task started</span></span>
+<span class=giallo-l><span>I (12391) encoder_handler: Mutex aquired</span></span></code></pre><p>Which means that at the very least, the mutex code works as intended, but something funky is happening with <code>xTaskNotifyGive</code>, <code>ulTaskNotifyTake</code> or both. I'm going to try to chronologically set out my thought process:<ol><li><p>Maybe the tasks weren't started in the correct order and are deadlocked? Nope, changing the order doesn't work.</p><li><p>Perhaps the tasks don't live long enough because they are not static? Which would be weird as we didn't core dumped. Also no.</p><li><p>Maybe something to do with the scheduler? In some examples the scheduler seems to be explicitly started, so maybe that is it. Ok, something changed, now we are getting actually core dumped. Is this a good thing? Maybe the error is somewhere else? I check the earlier startup logs:</p></ol><pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=plain><span class=giallo-l><span>I (481) cpu_start: Starting scheduler on PRO CPU.</span></span></code></pre><p>I search for this string on the esp-idf source tree and sure enough, <a href=https://github.com/espressif/esp-idf/blob/release/v4.2/components/esp32/cpu_start.c#L500 rel=external>the scheduler is being started</a>, so I don't think I have to call it twice.<ol start=4><li><p>Also, the call to <code>vTaskDelay</code> I copy pasted from an example doesn't make a lot of sense to me, so I'm removing it.</p><li><p>Maybe both tasks need to be created on the same core to enable inter-task communication? I change <code>xTaskCreate</code> into <code>xTaskCreatePinnedToCore</code>. No avail.</p><li><p>Maybe the task communication functions I used weren't the appropiate ones? Many applications within the esp-idf use <a href=https://www.freertos.org/xTaskNotifyWait.html rel=external>xTaskNotifyWait()</a> and <a href=https://www.freertos.org/ulTaskNotifyTake.html rel=external>ulTaskNotifyTake()</a>. No dice.</p><li><p>Check if the flag <code>configUSE_TASK_NOTIFICATIONS</code> is set. The same for <code>configTASK_NOTIFICATION_ARRAY_ENTRIES</code>.</p><li><p>Finally, after taking a long walk and staring blankly into the screen for a while, I realized my mistake:</p></ol><pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=c><span class=giallo-l><span style=color:#6a737d>// My declaration</span></span>
+<span class=giallo-l><span style=color:#f97583>static</span><span style=color:#79b8ff> TaskHandle_t</span><span> render_task </span><span style=color:#f97583>=</span><span style=color:#79b8ff> NULL</span><span>;</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#6a737d>// My function call</span></span>
+<span class=giallo-l><span style=color:#b392f0>xTaskNotifyGive</span><span>(</span><span style=color:#f97583>&</span><span style=color:#ffab70>render_task</span><span>);</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#6a737d>// Which in turn expands into </span></span>
+<span class=giallo-l><span style=color:#b392f0>xTaskNotify</span><span>((</span><span style=color:#f97583>&</span><span>render_task),</span><span style=color:#79b8ff> 0</span><span>, eIncrement);</span></span>
+<span class=giallo-l></span>
+<span class=giallo-l><span style=color:#6a737d>// The function signature of xTaskNotify:</span></span>
+<span class=giallo-l><span style=color:#79b8ff>BaseType_t</span><span style=color:#b392f0> xTaskNotify</span><span>(</span><span style=color:#79b8ff>TaskHandle_t</span><span style=color:#ffab70> xTaskToNotify</span><span>,</span><span style=color:#f97583> uint32_t</span><span style=color:#ffab70> ulValue</span><span>, eNotifyAction </span><span style=color:#ffab70>eAction</span><span>);</span></span></code></pre><p>¿Do you see it yet?<p>Let's go deeper:<pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=c><span class=giallo-l><span style=color:#6a737d>// What does TaskHandle_t expand to?</span></span>
+<span class=giallo-l><span style=color:#f97583>typedef void *</span><span style=color:#79b8ff> TaskHandle_t</span><span>;</span></span></code></pre><p>So, in short: I was passing <code>void**</code> into a function that expects <code>void*</code>.<pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=c><span class=giallo-l><span style=color:#6a737d>// Now everything is working dandy.</span></span>
+<span class=giallo-l><span style=color:#b392f0>xTaskNotifyGive</span><span>(render_task);</span></span></code></pre><pre class=giallo style=color:#e1e4e8;background-color:#24292e><code data-lang=plain><span class=giallo-l><span>I (1689862) render_handler: Render task awoken</span></span>
+<span class=giallo-l><span>I (1689862) render_display: Display updated</span></span>
+<span class=giallo-l></span></code></pre><p>And that was it.<p>Don't you <em>just</em> love uncaught typing errors?</div><div class=center-column style=text-align:center><a class=center-column href=https://ccarral.github.io/en/projects/>[back]</a></div></article><script>$( "img" ).wrap( "<div id='post-img-container'></div>" );</script></div>
